@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Ma Maison</title>
+<meta name="claude:search" content="Application de maison connectée en mode démo, style liquid glass bleu. On crée un compte local, on ajoute des appareils, on les allume et la pièce en 3D change.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500&display=swap" rel="stylesheet">
+<style>
+:root{--txt:#fff;--mut:#b9ccbb;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--txt);font:15px system-ui,sans-serif;background:radial-gradient(80% 40% at 15% 8%,#4d7256,transparent 70%),radial-gradient(70% 45% at 100% 55%,#2f5a40,transparent 65%),radial-gradient(90% 40% at 0 95%,#3d6148,transparent 70%),#0f2018;background-attachment:fixed}
+main{max-width:440px;margin:auto;padding:18px 16px 120px}
+h1{font:500 30px Fraunces,Georgia,serif;margin:10px 0}
+input[type=range]{padding:0;accent-color:#cfe3b0;background:none;border:0;box-shadow:none}
+p{color:var(--mut);margin:6px 0 12px}
+.glass,button,input,select{font:inherit;color:inherit;background:#ffffff14;border:1px solid #ffffff2e;border-radius:18px;padding:12px 14px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:inset 0 1px 0 #ffffff30}
+input,select{width:100%;margin:5px 0}
+option{color:#000}
+button{cursor:pointer}
+.main{width:100%;margin-top:8px;background:#cfe3b0;color:#14261c;font-weight:700;border-radius:99px}
+.wide{width:100%;margin-top:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.grid button{text-align:left}
+.grid button.on{background:#cfe3b0;color:#14261c}
+button small{display:block;opacity:.75}
+.line{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+#scene{height:280px}
+#nav{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));max-width:420px;margin:auto;display:flex;padding:6px;border-radius:99px}
+#nav button{position:relative;flex:1;background:none;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding:8px 0;font-size:12px}
+#nav svg{display:block;margin:0 auto 3px;width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#blob{position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 12px)/4);border-radius:99px;background:linear-gradient(160deg,#ffffff66,#ffffff14 60%);box-shadow:inset 0 1px 1px #fff9,0 4px 18px #0006;transition:transform .45s cubic-bezier(.3,1.4,.5,1)}
+#ava{width:96px;height:96px;border-radius:50%;object-fit:cover;display:grid;place-items:center;font-size:40px;margin:auto;background:#ffffff22}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){#blob{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<small class="glass" style="padding:3px 12px">Paiement et appareils en démo</small>
+<h1 id="title"></h1>
+<div id="top"></div>
+<div id="scene"></div>
+<div id="content"></div>
+</main>
+<nav id="nav" class="glass"><i id="blob"></i></nav>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+let S={user:null,logged:false,until:0,devs:[]},tab=0,mode='signup',room='Salon',msg='',pay='';
+const PAY=['Carte bancaire','Orange Money','Airtel Money','MTN MoMo','Moov Money','Cryptomonnaie'];
+const lv=d=>d.v??80,paid=()=>S.until>Date.now();
+let plan='m',timer=null,timerTxt='';
+const watts=()=>Math.round(S.devs.reduce((t,d)=>t+(d.on?{lampe:9*lv(d)/100,tv:70,son:15,vent:45}[d.type]:0),0));
+const plans=()=>`<div class="grid">${[['m','Standard','1 $','par mois, 6 appareils max'],['y','Premium ⭐','10 $','par an, appareils illimités']].map(([k,n,p,s])=>`<button data-plan="${k}" aria-pressed="${plan===k}" class="${plan===k?'on':''}">${n}<b style="display:block;font:500 34px Fraunces,Georgia,serif">${p}</b><small>${s}</small></button>`).join('')}</div>`;
+function payForm(){const b=`<button class="main">Payer ${plan==='y'?10:1} $ (simulation)</button></form>`;
+if(pay==='Carte bancaire')return `<form id="payf"><input name="card" inputmode="numeric" autocomplete="off" placeholder="Numéro de carte (test : 4242 4242 4242 4242)" aria-label="Numéro de carte" required><div style="display:flex;gap:8px"><input name="exp" autocomplete="off" placeholder="MM/AA" aria-label="Expiration" pattern="(0[1-9]|1[0-2])/[0-9]{2}" required><input name="cvv" inputmode="numeric" autocomplete="off" placeholder="CVV" aria-label="CVV" pattern="[0-9]{3,4}" required></div>${b}`;
+if(pay==='Cryptomonnaie')return '<form id="payf"><div id="qr" style="background:#fff;padding:12px;width:184px;margin:12px auto;border-radius:12px"></div><p style="text-align:center">QR de démonstration : n’envoie rien.</p>'+b;
+return pay?`<form id="payf"><input name="tel" type="tel" autocomplete="off" placeholder="Numéro ${pay} (fictif)" aria-label="Numéro mobile money" pattern="\\+?[0-9 ]{8,16}" required>${b}`:''}
+try{Object.assign(S,JSON.parse(localStorage.getItem('mm2'))||{})}catch(e){}
+const save=()=>{try{localStorage.setItem('mm2',JSON.stringify(S))}catch(e){}cloud()};
+const ROOMS=['Salon','Chambre','Cuisine'],TYPES={lampe:'Lampe',tv:'Télévision',son:'Enceinte (boumer)',vent:'Ventilateur'};
+const NAV=[['Accueil','M3 11l9-8 9 8M5 9.5V21h14V9.5M10 21v-6h4v6'],['Appareils','M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6'],['Contrôle','M12 3v8M6.5 6.5a8 8 0 1 0 11 0'],['Profil','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-8 15-8 16 0']];
+NAV.forEach((n,i)=>$('nav').insertAdjacentHTML('beforeend',`<button data-t="${i}"><svg viewBox="0 0 24 24"><path d="${n[1]}"/></svg>${n[0]}</button>`));
+
+let ren,scene,cam,g,spin=.78,px=null;
+function box(w,h,d,c,x,y,z,glow){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color:c,roughness:.7,emissive:glow||0}));m.position.set(x,y,z);g.add(m);return m}
+function init(){try{ren=new THREE.WebGLRenderer({antialias:true,alpha:true})}catch(e){return}
+scene=new THREE.Scene();cam=new THREE.OrthographicCamera();
+scene.add(new THREE.AmbientLight(0x8d90d0,.65));const s=new THREE.DirectionalLight(0xffffff,.25);s.position.set(4,6,3);scene.add(s);
+const c=ren.domElement;c.style.touchAction='pan-y';$('scene').appendChild(c);
+c.onpointerdown=e=>px=e.clientX;onpointerup=onpointercancel=()=>px=null;
+c.onpointermove=e=>{if(px===null)return;spin=Math.min(1.35,Math.max(.2,spin-(e.clientX-px)*.008));px=e.clientX;draw()};onresize=draw}
+function draw(){if(!ren){$('scene').textContent='La 3D n’est pas disponible ici.';return}
+const w=$('scene').clientWidth,h=280;if(!w)return;
+if(g){scene.remove(g);g.traverse(o=>{if(o.geometry){o.geometry.dispose();o.material.dispose()}})}g=new THREE.Group();scene.add(g);
+box(6,.3,6,0x8a6a48,0,-.15,0);box(.2,3,6,0xa9bfa6,-3.1,1.5,0);box(6.2,3,.2,0x8ca58c,-.1,1.5,-3.1);
+if(room==='Salon'){box(2.6,.5,1,0x2b2f6b,0,.3,1.6);box(2.6,.7,.3,0x2b2f6b,0,.7,2.1);box(1,.35,1,0xcfd3ff,0,.2,0)}
+else if(room==='Chambre'){box(2.4,.6,3,0x5a4fb0,0,.3,-.9);box(2.4,.2,.8,0xffffff,0,.7,-1.9)}
+else{box(4,1,.8,0x2b2f6b,0,.5,-2.5);box(1.8,.9,1,0xcfd3ff,0,.45,.5)}
+const k={};S.devs.filter(d=>d.room===room).forEach(d=>{const i=k[d.type]=(k[d.type]||0)+1,o=d.on;
+if(d.type==='lampe'){const x=-2.4+(i-1)%3*2.2,z=1.8-(i-1)%3*2;box(.08,1.8,.08,0x111133,x,.9,z);const m=box(.5,.4,.5,0xffe2b8,x,1.9,z,o?0xffb060:0);m.material.emissiveIntensity=lv(d)/100;if(o){const l=new THREE.PointLight(0xffb060,lv(d)/50,7,2);l.position.set(x,2.1,z);g.add(l)}}
+else if(d.type==='tv')box(1.8,1,.1,0x08081c,-.8+(i-1)*.4,1.6,-2.85+i*.08,o?0x4f8cff:0);
+else if(d.type==='son'){box(.55,1,.55,0x14143a,2.2-(i-1)*.7,.5,-2.4);box(.3,.3,.05,0x333366,2.2-(i-1)*.7,.65,-2.1,o?0x22e0a0:0)}
+else{box(.1,1.4,.1,0xddddff,2.3,.7,1.8-i*.8);box(.1,.8,.8,0xddddff,2.3,1.6,1.8-i*.8,o?0x2288aa:0)}});
+const a=w/h,s=Math.max(4.6/a,3.9);Object.assign(cam,{left:-s*a,right:s*a,top:s,bottom:-s});cam.updateProjectionMatrix();
+ren.setPixelRatio(Math.min(devicePixelRatio,2));ren.setSize(w,h);cam.position.set(Math.sin(spin)*12,9,Math.cos(spin)*12);cam.lookAt(0,.9,0);ren.render(scene,cam)}
+
+const opts=o=>o.map(([v,t])=>`<option value="${v}">${t}</option>`).join('');
+const rooms=()=>`<div style="display:flex;gap:8px">${ROOMS.map(r=>`<button data-r="${r}" style="flex:1;${r===room?'background:#cfe3b0;color:#14261c':''}">${r}</button>`).join('')}</div>`;
+function render(){
+const out=!S.logged||!loaded||!paid();$('nav').hidden=out;$('scene').hidden=out||tab===1||tab===3;$('top').innerHTML=!out&&(tab===0||tab===2)?rooms():'';
+let h='';
+if(S.logged&&!loaded){$('title').textContent='Chargement…';h=`<p>${syncErr||'Récupération de ton compte…'}</p>${syncErr?'<button class="main" data-a="retry">Réessayer</button>':''}`}
+else if(S.logged&&!paid()){$('title').textContent='Choisis ton offre';h=`${plans()}<p style="margin-top:14px">Puis ton moyen de paiement.</p><div class="grid">${PAY.map(p=>`<button class="${p===pay?'on':''}" aria-pressed="${p===pay}" data-pay="${p}">${p}</button>`).join('')}</div>${payForm()}<p role="alert">${msg}</p><p>Démo : aucun argent n’est prélevé, rien n’est envoyé ni gardé. N’entre pas de vraies données.</p><button class="wide" data-a="logout">Se déconnecter</button>`}
+else if(out){const up=mode==='signup';$('title').textContent=up?'Crée ton compte':'Connexion';
+h=`<button class="wide" data-a="google">Continuer avec Google</button><p style="text-align:center">ou avec ton e-mail</p><form id="auth">${up?'<input name="n" placeholder="Ton nom" required>':''}<input name="e" type="email" placeholder="Adresse e-mail" required><input name="p" type="password" placeholder="Mot de passe (6 caractères min.)" minlength="6" required><button type="button" data-a="eye" class="wide">👁 Voir ou cacher le mot de passe</button><button class="main">${up?'S’inscrire':'Se connecter'}</button></form><p role="alert">${msg}</p><button class="wide" data-a="swap">${up?'J’ai déjà un compte':'Je n’ai pas de compte'}</button>`}
+else if(tab===0){$('title').textContent='Salut '+S.user.name;h=`<div class="glass" style="padding:18px;background:linear-gradient(135deg,#cfe3b033,#ffffff0d)"><b style="font:500 22px Fraunces,Georgia,serif">Ta maison en un coup d’œil</b><p style="margin:8px 0 0">${S.devs.filter(d=>d.on).length} appareil(s) allumé(s) sur ${S.devs.length}<br>⚡ Consommation estimée : ${watts()} W</p></div><div class="grid"><button data-a="cine">🎬 Soirée cinéma<small>TV et lumière douce</small></button><button data-a="full">☀️ Pleine lumière<small>Lampes à 100 %</small></button><button data-a="off">🌙 Bonne nuit<small>Tout éteindre</small></button></div>${S.devs.length?'':'<button class="main" data-t="1">Ajouter mon premier appareil</button>'}`}
+else if(tab===1){$('title').textContent='Appareils';h=`<form id="add"><input name="n" placeholder="Nom, ex. TV du salon" maxlength="30" required><select name="type" aria-label="Type">${opts(Object.entries(TYPES))}</select><select name="room" aria-label="Pièce">${opts(ROOMS.map(r=>[r,r]))}</select><button class="main">Ajouter l’appareil</button></form><p role="alert">${msg}</p><p>${S.devs.length}${S.plan==='y'?'':' / 6'} appareils</p>`+S.devs.map((d,i)=>`<div class="line glass"><span>${esc(d.name)}<small style="display:block;color:var(--mut)">${TYPES[d.type]}, ${d.room}</small></span><button data-del="${i}">Retirer</button></div>`).join('')}
+else if(tab===2){$('title').textContent='Contrôle';const l=S.devs.map((d,i)=>d.room!==room?'':`<div class="glass" style="margin-top:10px"><div class="line" style="margin:0"><span>${esc(d.name)}</span><button data-on="${i}" aria-pressed="${d.on}" style="${d.on?'background:#cfe3b0;color:#14261c':''}">${d.on?'Allumé':'Éteint'}</button></div>${d.type==='lampe'?`<input type="range" min="0" max="100" value="${d.on?lv(d):0}" data-v="${i}" aria-label="Intensité de ${esc(d.name)}"><small id="v${i}">Intensité : ${d.on?lv(d):0} %</small>`:''}</div>`).join('');h=l?`${l}<button class="wide" data-a="off">Tout éteindre</button><button class="wide" data-a="timer">⏲ ${timer?'Annuler la minuterie ('+timerTxt+')':'Éteindre cette pièce dans 15 min'}</button><p>La minuterie marche tant que l’app reste ouverte.</p>`:'<p>Aucun appareil dans cette pièce. Ajoute-en un dans Appareils.</p>'}
+else{$('title').textContent='Profil';h=`${S.user.photo?`<img id="ava" src="${S.user.photo}" alt="Photo de profil" style="display:block">`:`<div id="ava">${esc(S.user.name[0].toUpperCase())}</div>`}<label class="wide glass" style="display:block;margin-top:12px">Changer ma photo<input id="photo" type="file" accept="image/*"></label><form id="prof"><input name="n" value="${esc(S.user.name)}" required aria-label="Nom"><button class="main">Enregistrer</button></form><p>${esc(S.user.email)}</p><div class="glass">Abonnement de démo ${S.plan==='y'?'Premium':'Standard'} actif jusqu’au ${new Date(S.until).toLocaleDateString('fr-FR')}</div><button class="wide" data-a="logout">Se déconnecter</button>`}
+$('content').innerHTML=h;if($('qr')&&window.QRCode)new QRCode($('qr'),{text:'DEMO Ma Maison - aucun paiement',width:160,height:160});$('blob').style.transform=`translateX(${tab*100}%)`;
+if(!$('scene').hidden)draw()}
+document.addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),id=e.target.id;
+if(id==='auth'){const mail=f.e.trim().toLowerCase(),up=mode==='signup';msg='Un instant…';render();
+(up?auth.createUserWithEmailAndPassword(mail,f.p).then(c=>c.user.updateProfile({displayName:(f.n||'').trim()||mail.split('@')[0]}).then(()=>onUser(auth.currentUser))):auth.signInWithEmailAndPassword(mail,f.p)).catch(er=>{msg=errTxt(er);render()});return}
+if(id==='payf'){if(pay==='Carte bancaire'&&f.card.replace(/ /g,'')!=='4242424242424242'){msg='Démo : utilise seulement la carte de test 4242 4242 4242 4242.';render();return}msg='';S.until=Date.now()+(plan==='y'?365:30)*864e5;S.plan=plan;tab=2;if(!S.devs.length)S.devs=[['Lampadaire','lampe','Salon'],['Lampe de table','lampe','Salon'],['TV Itel','tv','Salon'],['Boumer','son','Salon'],['Lampe de chevet','lampe','Chambre'],['Lampe cuisine','lampe','Cuisine']].map(([name,type,room])=>({name,type,room,on:type==='lampe',v:80}))}
+if(id==='add'&&f.n.trim()){if(S.plan!=='y'&&S.devs.length>=6)msg='Offre Standard : 6 appareils maximum. Passe en Premium pour en ajouter sans limite.';else{msg='';S.devs.push({name:f.n.trim(),type:f.type,room:f.room,on:false})}}
+if(id==='prof')S.user.name=f.n.trim()||S.user.name;
+save();render()});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+if(d.t){tab=+d.t;msg=''}else if(d.r)room=d.r;else if(d.on){const x=S.devs[d.on];x.on=!x.on;if(x.on&&!lv(x))x.v=80}else if(d.pay){pay=d.pay;msg=''}else if(d.del)S.devs.splice(d.del,1);
+else if(d.a==='swap'){mode=mode==='signup'?'login':'signup';msg=''}
+else if(d.a==='google'){const p=new firebase.auth.GoogleAuthProvider();auth.signInWithPopup(p).catch(er=>{if(er.code==='auth/popup-blocked')auth.signInWithRedirect(p);else{msg=er.code==='auth/popup-closed-by-user'?'':errTxt(er);render()}});return}
+else if(d.a==='retry'){syncErr='';onUser(auth.currentUser);return}else if(d.a==='logout'){auth.signOut();S.logged=false;mode='login';msg=''}
+else if(d.a==='off')S.devs.forEach(x=>x.on=false);else if(d.plan)plan=d.plan;else if(d.a==='timer'){if(timer){clearTimeout(timer);timer=null}else{const r=room;timerTxt=r+', à '+new Date(Date.now()+9e5).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});timer=setTimeout(()=>{timer=null;S.devs.forEach(x=>{if(x.room===r)x.on=false});save();if(tab===0||tab===2)render()},9e5)}}else if(d.a==='full')S.devs.forEach(x=>{if(x.type==='lampe'){x.on=true;x.v=100}});else if(d.a==='cine')S.devs.forEach(x=>{x.on=x.type!=='vent';if(x.type==='lampe')x.v=20});else if(d.a==='eye'){const p=document.querySelector('[name=p]');p.type=p.type==='password'?'text':'password';return}else return;
+save();render()});
+document.addEventListener('input',e=>{const i=e.target.dataset.v;if(i===undefined)return;const x=S.devs[i];x.v=+e.target.value;x.on=x.v>0;$('v'+i).textContent='Intensité : '+x.v+' %';const b=document.querySelector(`[data-on="${i}"]`);b.textContent=x.on?'Allumé':'Éteint';b.style.cssText=x.on?'background:#cfe3b0;color:#14261c':'';save();draw()});
+document.addEventListener('change',e=>{if(e.target.id!=='photo'||!e.target.files[0])return;const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas'),m=Math.min(i.width,i.height);c.width=c.height=192;c.getContext('2d').drawImage(i,(i.width-m)/2,(i.height-m)/2,m,m,0,0,192,192);S.user.photo=c.toDataURL('image/jpeg',.8);save();render()};i.src=r.result};r.readAsDataURL(e.target.files[0])});
+const fbApp=firebase.initializeApp({apiKey:"AIzaSyAhpu0GqFbUPMRffmo4KJrhicnRGSsfhos",authDomain:"linahome-b65a7.firebaseapp.com",projectId:"linahome-b65a7",storageBucket:"linahome-b65a7.firebasestorage.app",messagingSenderId:"511461454546",appId:"1:511461454546:web:7556855b7989af51ec730b"});
+const auth=fbApp.auth(),db=fbApp.firestore();
+let loaded=false,ct=null,syncErr='';
+function cloud(){if(!loaded||!S.logged||!S.user||!S.user.uid)return;clearTimeout(ct);ct=setTimeout(()=>db.collection('users').doc(S.user.uid).set({devs:S.devs,until:S.until||0,plan:S.plan||'',name:S.user.name||''}).catch(()=>{}),600)}
+const ERR={'auth/email-already-in-use':'Cet e-mail a déjà un compte. Connecte-toi.','auth/invalid-credential':'E-mail ou mot de passe incorrect.','auth/wrong-password':'E-mail ou mot de passe incorrect.','auth/user-not-found':'E-mail ou mot de passe incorrect.','auth/weak-password':'Mot de passe trop faible (6 caractères min.).','auth/invalid-email':'Adresse e-mail invalide.','auth/network-request-failed':'Pas de connexion internet.','auth/too-many-requests':'Trop d’essais. Réessaie plus tard.','auth/unauthorized-domain':'Ce site n’est pas encore autorisé dans Firebase.'};
+const errTxt=er=>ERR[er.code]||'Erreur : '+er.code;
+function onUser(u){if(!u){loaded=false;S.logged=false;S.devs=[];S.until=0;S.plan='';save();render();return}
+if(S.user&&S.user.uid!==u.uid){S.devs=[];S.until=0;S.plan=''}
+S.user={...(S.user&&S.user.uid===u.uid?S.user:{}),uid:u.uid,name:u.displayName||(u.email||'toi').split('@')[0],email:u.email};
+S.logged=true;msg='';loaded=false;syncErr='';render();
+db.collection('users').doc(u.uid).get().then(d=>{if(d.exists){const x=d.data();S.devs=x.devs||[];S.until=x.until||0;S.plan=x.plan||''}loaded=true;save();render()}).catch(()=>{syncErr='Impossible de joindre le cloud. Vérifie ta connexion.';render()})}
+auth.onAuthStateChanged(onUser);
+if(window.THREE)init();render();
+</script>
+</body>
+</html>
